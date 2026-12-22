@@ -240,22 +240,22 @@ export default function CartClient({ initialSettings }: CartClientProps) {
       );
 
       try {
-        await updateQuantity(productId, newQuantity);
-      } catch (error) {
-        setProducts((prev) =>
-          prev.map((p) => {
-            if (p.id === productId) {
-              const originalQty = cartItems[productId] || 0;
-              return {
-                ...p,
-                quantity: originalQty,
-                totalPrice: (p.offerPrice ?? p.price) * originalQty,
-              };
-            }
-            return p;
-          }),
-        );
-        toast.error("Failed to update quantity");
+        const ok = await updateQuantity(productId, newQuantity);
+        if (!ok) {
+          setProducts((prev) =>
+            prev.map((p) => {
+              if (p.id === productId) {
+                const originalQty = cartItems[productId] || 0;
+                return {
+                  ...p,
+                  quantity: originalQty,
+                  totalPrice: (p.offerPrice ?? p.price) * originalQty,
+                };
+              }
+              return p;
+            }),
+          );
+        }
       } finally {
         setUpdatingItemId(null);
       }
@@ -270,29 +270,15 @@ export default function CartClient({ initialSettings }: CartClientProps) {
 
   const handleConfirmRemove = async () => {
     if (!itemToDelete) return;
-    setUpdatingItemId(itemToDelete.id);
+    const removedItem = itemToDelete;
+    setUpdatingItemId(removedItem.id);
 
-    setProducts((prev) => prev.filter((p) => p.id !== itemToDelete.id));
+    setProducts((prev) => prev.filter((p) => p.id !== removedItem.id));
 
     try {
-      await removeItem(itemToDelete.id);
-      toast.success(`${itemToDelete.name} removed`);
-    } catch (error) {
-      toast.error("Failed to remove item");
-      const productIds = Object.keys(cartItems);
-      if (productIds.length) {
-        const response = await fetch(
-          `/api/products/batch?ids=${productIds.join(",")}`,
-        );
-        const data = await response.json();
-        if (data.success) {
-          const itemsWithDetails = data.products.map((p: ProductListItem) => ({
-            ...p,
-            quantity: cartItems[p.id] || 0,
-            totalPrice: (p.offerPrice ?? p.price) * (cartItems[p.id] || 0),
-          }));
-          setProducts(itemsWithDetails);
-        }
+      const ok = await removeItem(removedItem.id);
+      if (!ok) {
+        setProducts((prev) => [...prev, removedItem]);
       }
     } finally {
       setUpdatingItemId(null);
@@ -307,10 +293,10 @@ export default function CartClient({ initialSettings }: CartClientProps) {
   const handleConfirmClearCart = async () => {
     setUpdatingItemId("clear-all");
     try {
-      await clearCart();
-      toast.success("Cart cleared");
-    } catch (error) {
-      toast.error("Failed to clear cart");
+      const ok = await clearCart();
+      if (ok) {
+        toast.success("Cart cleared");
+      }
     } finally {
       setUpdatingItemId(null);
     }

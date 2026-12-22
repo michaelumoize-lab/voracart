@@ -140,7 +140,7 @@ export default async function ReviewsSection({
         <h2 className="text-xl md:text-2xl font-bold text-foreground">
           Customer Reviews
         </h2>
-        {!hasAlreadyReviewed && canReview && (
+        {(!userId || (!hasAlreadyReviewed && canReview)) && (
           <Link
             href={reviewButtonHref}
             className="px-4 py-2 rounded-lg border border-border text-sm font-medium text-foreground hover:bg-accent transition-colors"

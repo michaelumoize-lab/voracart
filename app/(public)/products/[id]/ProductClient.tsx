@@ -105,20 +105,19 @@ export default function ProductClient({ product }: ProductClientProps) {
     if (isOutOfStock || selectedQuantity <= 0) return;
     setActionLoading("addWithQuantity");
     try {
+      let ok = false;
       await withLoading(async () => {
         if (quantity > 0) {
-          await updateQuantity(product.id, quantity + selectedQuantity);
+          ok = await updateQuantity(product.id, quantity + selectedQuantity);
+        } else if (selectedQuantity === 1) {
+          ok = await addToCart(product.id);
         } else {
-          await addToCart(product.id);
-          if (selectedQuantity > 1) {
-            await updateQuantity(product.id, selectedQuantity);
-          }
+          ok = await updateQuantity(product.id, selectedQuantity);
         }
       }, false);
-      setSelectedQuantity(1);
-      toast.success("Added to cart");
-    } catch {
-      toast.error("Failed to add to cart");
+      if (ok) {
+        setSelectedQuantity(1);
+      }
     } finally {
       setActionLoading(null);
     }
@@ -128,19 +127,19 @@ export default function ProductClient({ product }: ProductClientProps) {
     if (isOutOfStock || selectedQuantity <= 0) return;
     setActionLoading("buyNow");
     try {
+      let ok = false;
       await withLoading(async () => {
         if (quantity > 0) {
-          await updateQuantity(product.id, quantity + selectedQuantity);
+          ok = await updateQuantity(product.id, quantity + selectedQuantity);
+        } else if (selectedQuantity === 1) {
+          ok = await addToCart(product.id);
         } else {
-          await addToCart(product.id);
-          if (selectedQuantity > 1) {
-            await updateQuantity(product.id, selectedQuantity);
-          }
+          ok = await updateQuantity(product.id, selectedQuantity);
         }
       }, false);
-      router.push("/cart");
-    } catch {
-      toast.error("Failed to start checkout");
+      if (ok) {
+        router.push("/cart");
+      }
     } finally {
       setActionLoading(null);
     }

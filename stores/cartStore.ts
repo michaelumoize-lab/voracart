@@ -11,10 +11,10 @@ interface CartStore {
   isHydrated: boolean;
   cartCount: number;
 
-  addToCart: (productId: string) => Promise<void>;
-  updateQuantity: (productId: string, quantity: number) => Promise<void>;
-  removeItem: (productId: string) => Promise<void>;
-  clearCart: () => Promise<void>;
+  addToCart: (productId: string) => Promise<boolean>;
+  updateQuantity: (productId: string, quantity: number) => Promise<boolean>;
+  removeItem: (productId: string) => Promise<boolean>;
+  clearCart: () => Promise<boolean>;
   fetchCart: () => Promise<void>;
   setHydrated: (state: boolean) => void;
 }
@@ -22,7 +22,6 @@ interface CartStore {
 const getCartCount = (items: CartItems): number =>
   Object.values(items).reduce((sum, qty) => sum + qty, 0);
 
-// Helper to show login prompt toast
 const showLoginToast = () => {
   toast.error("Please log in to manage your cart", {
     action: {
@@ -43,7 +42,11 @@ export const useCartStore = create<CartStore>()(
       isHydrated: false,
       cartCount: 0,
 
-      setHydrated: (state) => set({ isHydrated: state }),
+      setHydrated: (state) =>
+        set((prev) => ({
+          isHydrated: state,
+          cartCount: getCartCount(prev.items),
+        })),
 
       // GET /api/cart - fetch cart
       fetchCart: async () => {
@@ -81,19 +84,26 @@ export const useCartStore = create<CartStore>()(
       addToCart: async (productId: string) => {
         if (!productId) {
           toast.error("Invalid product");
-          return;
+          return false;
         }
 
-        const currentItems = get().items;
-        const currentQty = currentItems[productId] || 0;
+        const currentQty = get().items[productId] || 0;
         const newQty = currentQty + 1;
 
-        // Optimistic update
-        const newItems = { ...currentItems, [productId]: newQty };
-        set({
-          items: newItems,
-          cartCount: getCartCount(newItems),
+        // Optimistic update using latest state
+        set((state) => {
+          const nextItems = { ...state.items, [productId]: newQty };
+          return { items: nextItems, cartCount: getCartCount(nextItems) };
         });
+
+        const revertItem = () => {
+          set((state) => {
+            const reverted = { ...state.items };
+            if (currentQty === 0) delete reverted[productId];
+            else reverted[productId] = currentQty;
+            return { items: reverted, cartCount: getCartCount(reverted) };
+          });
+        };
 
         try {
           const response = await fetch("/api/cart", {
@@ -104,33 +114,24 @@ export const useCartStore = create<CartStore>()(
           });
 
           if (response.status === 401) {
-            // Revert optimistic update
-            const revertedItems = { ...currentItems };
-            if (currentQty === 0) delete revertedItems[productId];
-            else revertedItems[productId] = currentQty;
-            set({
-              items: revertedItems,
-              cartCount: getCartCount(revertedItems),
-            });
+            revertItem();
             showLoginToast();
-            return;
+            return false;
           }
 
-          if (!response.ok) throw new Error("Failed to update cart");
-          toast.success("Added to cart!");
-        } catch (error) {
-          // Revert optimistic update
-          const revertedItems = { ...currentItems };
-          if (currentQty === 0) delete revertedItems[productId];
-          else revertedItems[productId] = currentQty;
+          if (!response.ok) {
+            const data = await response.json().catch(() => null);
+            throw new Error(data?.message || "Failed to update cart");
+          }
 
-          set({
-            items: revertedItems,
-            cartCount: getCartCount(revertedItems),
-          });
+          toast.success("Added to cart!");
+          return true;
+        } catch (error) {
+          revertItem();
           toast.error(
             error instanceof Error ? error.message : "Could not add to cart",
           );
+          return false;
         }
       },
 
@@ -138,21 +139,26 @@ export const useCartStore = create<CartStore>()(
       updateQuantity: async (productId: string, quantity: number) => {
         if (!productId) {
           toast.error("Invalid product");
-          return;
+          return false;
         }
 
-        const currentItems = get().items;
-        const prevQty = currentItems[productId] || 0;
+        const prevQty = get().items[productId] || 0;
 
-        // Optimistic update
-        const newItems = { ...currentItems };
-        if (quantity <= 0) delete newItems[productId];
-        else newItems[productId] = quantity;
-
-        set({
-          items: newItems,
-          cartCount: getCartCount(newItems),
+        set((state) => {
+          const nextItems = { ...state.items };
+          if (quantity <= 0) delete nextItems[productId];
+          else nextItems[productId] = quantity;
+          return { items: nextItems, cartCount: getCartCount(nextItems) };
         });
+
+        const revertItem = () => {
+          set((state) => {
+            const reverted = { ...state.items };
+            if (prevQty === 0) delete reverted[productId];
+            else reverted[productId] = prevQty;
+            return { items: reverted, cartCount: getCartCount(reverted) };
+          });
+        };
 
         try {
           const response = await fetch(`/api/cart/${productId}`, {
@@ -163,44 +169,35 @@ export const useCartStore = create<CartStore>()(
           });
 
           if (response.status === 401) {
-            // Revert optimistic update
-            const revertedItems = { ...currentItems };
-            if (prevQty === 0) delete revertedItems[productId];
-            else revertedItems[productId] = prevQty;
-            set({
-              items: revertedItems,
-              cartCount: getCartCount(revertedItems),
-            });
+            revertItem();
             showLoginToast();
-            return;
+            return false;
           }
 
-          if (!response.ok) throw new Error("Failed to update cart");
+          if (!response.ok) {
+            const data = await response.json().catch(() => null);
+            throw new Error(data?.message || "Failed to update cart");
+          }
 
           if (quantity === 0) toast.success("Item removed");
           else if (quantity < prevQty)
             toast.success(`Quantity decreased to ${quantity}`);
           else if (quantity > prevQty)
             toast.success(`Quantity increased to ${quantity}`);
-        } catch (error) {
-          // Revert optimistic update
-          const revertedItems = { ...currentItems };
-          if (prevQty === 0) delete revertedItems[productId];
-          else revertedItems[productId] = prevQty;
 
-          set({
-            items: revertedItems,
-            cartCount: getCartCount(revertedItems),
-          });
+          return true;
+        } catch (error) {
+          revertItem();
           toast.error(
             error instanceof Error ? error.message : "Could not update cart",
           );
+          return false;
         }
       },
 
       // DELETE /api/cart/[id] - remove item (reuses updateQuantity with 0)
       removeItem: async (productId: string) => {
-        await get().updateQuantity(productId, 0);
+        return get().updateQuantity(productId, 0);
       },
 
       // DELETE /api/cart - clear entire cart
@@ -217,14 +214,15 @@ export const useCartStore = create<CartStore>()(
           if (response.status === 401) {
             set({ items: prevItems, cartCount: getCartCount(prevItems) });
             showLoginToast();
-            return;
+            return false;
           }
 
           if (!response.ok) {
             const errorText = await response.text();
             throw new Error(`Failed to clear cart: ${errorText}`);
           }
-          toast.success("Cart cleared");
+
+          return true;
         } catch (error) {
           set({
             items: prevItems,
@@ -233,6 +231,7 @@ export const useCartStore = create<CartStore>()(
           toast.error(
             error instanceof Error ? error.message : "Failed to clear cart",
           );
+          return false;
         }
       },
     }),
