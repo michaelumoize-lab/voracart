@@ -1,7 +1,7 @@
 // app/(dashboard)/checkout/CheckoutClient.tsx
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import Link from "next/link";
@@ -110,6 +110,7 @@ export default function CheckoutClient({
   const [products, setProducts] = useState<CartItemWithDetails[]>([]);
   const [loadingDetails, setLoadingDetails] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const orderPlacedRef = useRef(false);
 
   // Use server-fetched data as initial state
   const [addresses] = useState<SerializedAddress[]>(initialAddresses);
@@ -165,6 +166,7 @@ export default function CheckoutClient({
   }, [cartItems, router]);
 
   useEffect(() => {
+    if (orderPlacedRef.current) return;
     if (isHydrated && !cartLoading && Object.keys(cartItems).length > 0) {
       fetchCartProducts();
     } else if (
@@ -204,31 +206,16 @@ export default function CheckoutClient({
     setSubmitting(true);
     try {
       await withLoading(async () => {
-        // Build order payload matching your schema
-        const orderItems = products
-          .map((p) => ({
-            productId: p.id,
-            quantity: p.quantity,
-            unitPrice: p.offerPrice ?? p.price,
-            storeId: p.storeId,
-          }))
-          .filter((item) => item.storeId); // Remove items without valid storeId
+        const orderItems = products.map((p) => ({
+          productId: p.id,
+          quantity: p.quantity,
+        }));
 
-        if (orderItems.length === 0) {
-          toast.error(
-            "Unable to process order: products missing store information",
-          );
-          return;
-        }
         const response = await fetch("/api/orders", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             items: orderItems,
-            subtotal: subtotal,
-            shippingFee: shipping,
-            discountAmount: 0,
-            totalAmount: total,
             shippingAddressId: selectedAddressId,
             paymentMethod: "card",
             notes: null,
@@ -241,7 +228,8 @@ export default function CheckoutClient({
           throw new Error(data.message || "Order failed");
         }
 
-        // Clear cart after successful order
+        // Prevent empty-cart effect from redirecting to /cart while navigating to order detail
+        orderPlacedRef.current = true;
         await clearCart();
         toast.success("Order placed successfully!");
         router.push(`/my-orders/${data.order?.id || ""}`);
