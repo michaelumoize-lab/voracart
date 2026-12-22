@@ -21,17 +21,34 @@ export const auth = betterAuth({
     provider: "postgresql",
   }),
   secret: BETTER_AUTH_SECRET,
-  plugins: [nextCookies(), admin(), multiSession()],
+  plugins: [
+    nextCookies(),
+    admin({ defaultRole: "buyer", adminRoles: ["admin"] }),
+    multiSession(),
+  ],
   trustedOrigins: ["http://localhost:3000", "https://voracart-sell.vercel.app"],
 
   databaseHooks: {
     user: {
       create: {
         before: async (user) => {
+          const settings = await prisma.systemSettings.findUnique({
+            where: { id: 1 },
+            select: { allowNewRegistrations: true },
+          });
+          if (settings && !settings.allowNewRegistrations) {
+            throw new Error(
+              "New user registrations are currently disabled by the administrator.",
+            );
+          }
+
           return {
             data: {
               ...user,
-              role: "buyer",
+              role:
+                user.role === "admin" || user.role === "seller"
+                  ? user.role
+                  : "buyer",
             },
           };
         },
@@ -46,7 +63,7 @@ export const auth = betterAuth({
         ResetPasswordEmail({
           url,
           email: user.email,
-          appName: "Better Auth",
+          appName: "VoraCart",
           expirationMinutes: 60,
           poweredBy: false,
         }),
@@ -80,7 +97,7 @@ export const auth = betterAuth({
         EmailVerificationEmail({
           url,
           email: user.email,
-          appName: "Better Auth",
+          appName: "VoraCart",
           expirationMinutes: 60,
           poweredBy: false,
         }),

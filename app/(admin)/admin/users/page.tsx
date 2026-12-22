@@ -122,7 +122,8 @@ function RoleBadge({ role }: { role: string }) {
     "default" | "secondary" | "destructive" | "outline"
   > = {
     admin: "default",
-    user: "secondary",
+    seller: "outline",
+    buyer: "secondary",
   };
   return (
     <Badge variant={variants[role] ?? "outline"} className="capitalize">
@@ -147,7 +148,7 @@ function CreateUserDialog({
     name: "",
     email: "",
     password: "",
-    role: "user",
+    role: "buyer",
   });
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -163,7 +164,7 @@ function CreateUserDialog({
       if (error) throw new Error(error.message);
       toast.success("User created successfully");
       onOpenChange(false);
-      setForm({ name: "", email: "", password: "", role: "user" });
+      setForm({ name: "", email: "", password: "", role: "buyer" });
       onSuccess();
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : "Failed to create user");
@@ -231,7 +232,8 @@ function CreateUserDialog({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="user">User</SelectItem>
+                <SelectItem value="buyer">Buyer</SelectItem>
+                <SelectItem value="seller">Seller</SelectItem>
                 <SelectItem value="admin">Admin</SelectItem>
               </SelectContent>
             </Select>
@@ -348,7 +350,7 @@ function SetRoleDialog({
   onSuccess: () => void;
 }) {
   const [isPending, setIsPending] = useState(false);
-  const [role, setRole] = useState(user?.role ?? "user");
+  const [role, setRole] = useState(user?.role ?? "buyer");
 
   useEffect(() => {
     if (user) setRole(user.role);
@@ -389,7 +391,8 @@ function SetRoleDialog({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="user">User</SelectItem>
+                <SelectItem value="buyer">Buyer</SelectItem>
+                <SelectItem value="seller">Seller</SelectItem>
                 <SelectItem value="admin">Admin</SelectItem>
               </SelectContent>
             </Select>

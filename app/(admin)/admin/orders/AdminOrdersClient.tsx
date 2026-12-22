@@ -1,9 +1,8 @@
-// app/admin/orders/AdminOrdersClient.tsx
+// app/(admin)/admin/orders/AdminOrdersClient.tsx
 "use client";
 
-import { useState } from "react";
 import Link from "next/link";
-import { Eye } from "lucide-react";
+import { Eye, ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Table,
@@ -25,6 +24,13 @@ interface Order {
   itemCount: number;
 }
 
+interface AdminOrdersClientProps {
+  orders: Order[];
+  currentPage: number;
+  totalPages: number;
+  totalCount: number;
+}
+
 const statusColors: Record<string, string> = {
   PENDING: "bg-yellow-100 text-yellow-700",
   CONFIRMED: "bg-blue-100 text-blue-700",
@@ -35,10 +41,20 @@ const statusColors: Record<string, string> = {
   REFUNDED: "bg-gray-100 text-gray-700",
 };
 
-export default function AdminOrdersClient({ orders }: { orders: Order[] }) {
+export default function AdminOrdersClient({
+  orders,
+  currentPage,
+  totalPages,
+  totalCount,
+}: AdminOrdersClientProps) {
   return (
     <div>
-      <h1 className="text-2xl font-bold text-foreground mb-6">All Orders</h1>
+      <div className="flex items-center justify-between mb-6">
+        <h1 className="text-2xl font-bold text-foreground">All Orders</h1>
+        <span className="text-sm text-muted-foreground">
+          {totalCount} total order{totalCount === 1 ? "" : "s"}
+        </span>
+      </div>
 
       <div className="rounded-md border">
         <Table>
@@ -102,6 +118,42 @@ export default function AdminOrdersClient({ orders }: { orders: Order[] }) {
           </TableBody>
         </Table>
       </div>
+
+      {totalPages > 1 && (
+        <div className="flex items-center justify-between text-sm text-muted-foreground mt-4">
+          <span>
+            Page {currentPage} of {totalPages}
+          </span>
+          <div className="flex items-center gap-2">
+            {currentPage > 1 ? (
+              <Button variant="outline" size="sm" asChild>
+                <Link href={`/admin/orders?page=${currentPage - 1}`}>
+                  <ChevronLeft className="h-4 w-4 mr-1" />
+                  Previous
+                </Link>
+              </Button>
+            ) : (
+              <Button variant="outline" size="sm" disabled>
+                <ChevronLeft className="h-4 w-4 mr-1" />
+                Previous
+              </Button>
+            )}
+            {currentPage < totalPages ? (
+              <Button variant="outline" size="sm" asChild>
+                <Link href={`/admin/orders?page=${currentPage + 1}`}>
+                  Next
+                  <ChevronRight className="h-4 w-4 ml-1" />
+                </Link>
+              </Button>
+            ) : (
+              <Button variant="outline" size="sm" disabled>
+                Next
+                <ChevronRight className="h-4 w-4 ml-1" />
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -9,7 +9,8 @@ interface SendEmailValues {
   html?: string;
 }
 
-const fromEmail = process.env.EMAIL_FROM || "Better Auth <support@mail.studysync.website>";
+const fromEmail =
+  process.env.EMAIL_FROM || "VoraCart <noreply@voracart.com>";
 
 export async function sendEmail({ to, subject, text, html }: SendEmailValues) {
   const { error } = await resend.emails.send({
