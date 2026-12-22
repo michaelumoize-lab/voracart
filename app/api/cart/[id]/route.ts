@@ -54,14 +54,16 @@ export async function PUT(
   ) {
     return apiError("Quantity must be a non-negative integer", 400);
   }
-  // Check product exists and stock
-  const product = await prisma.product.findUnique({
-    where: { id: productId },
-    select: { stock: true },
-  });
-  if (!product) return apiError("Product not found", 404);
-  if (quantity > product.stock) {
-    return apiError(`Only ${product.stock} items available`, 400);
+  // Check product exists, is active (when adding/updating > 0), and has stock
+  if (quantity > 0) {
+    const product = await prisma.product.findFirst({
+      where: { id: productId, isActive: true, store: { isActive: true } },
+      select: { stock: true },
+    });
+    if (!product) return apiError("Product not found or unavailable", 404);
+    if (quantity > product.stock) {
+      return apiError(`Only ${product.stock} items available`, 400);
+    }
   }
 
   try {

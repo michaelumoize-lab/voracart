@@ -1,5 +1,6 @@
 // app/api/shipping-addresses/[id]/route.ts
 import { NextRequest } from "next/server";
+import { Prisma } from "@prisma/client";
 import { getServerSession } from "@/lib/get-session";
 import { prisma } from "@/lib/prisma";
 import { apiSuccess, apiError, validateBody } from "@/lib/api-helper";
@@ -32,41 +33,45 @@ export async function PATCH(
   const { fullName, phone, address, city, state, pincode, isDefault } =
     validation.data;
 
-  // Check if address exists and belongs to user
-  const existing = await prisma.shippingAddress.findFirst({
-    where: { id, userId: session.user.id },
-  });
-
-  if (!existing) return apiError("Address not found", 404);
-
-  // If setting as default, unset all other addresses
-  if (isDefault === true) {
-    await prisma.shippingAddress.updateMany({
-      where: { userId: session.user.id },
-      data: { isDefault: false },
+  try {
+    const existing = await prisma.shippingAddress.findFirst({
+      where: { id, userId: session.user.id },
     });
+
+    if (!existing) return apiError("Address not found", 404);
+
+    const updateData: Prisma.ShippingAddressUpdateInput = {};
+    if (fullName !== undefined) updateData.fullName = fullName;
+    if (phone !== undefined) updateData.phone = phone;
+    if (address !== undefined) updateData.address = address;
+    if (city !== undefined) updateData.city = city;
+    if (state !== undefined) updateData.state = state;
+    if (pincode !== undefined) updateData.pincode = pincode;
+    if (isDefault !== undefined) updateData.isDefault = isDefault;
+
+    const updated = await prisma.$transaction(async (tx) => {
+      if (isDefault === true) {
+        await tx.shippingAddress.updateMany({
+          where: { userId: session.user.id },
+          data: { isDefault: false },
+        });
+      }
+
+      return tx.shippingAddress.update({
+        where: { id },
+        data: updateData,
+      });
+    });
+
+    return apiSuccess({ address: updated });
+  } catch (error) {
+    console.error("Update shipping address error:", error);
+    return apiError("Failed to update address", 500);
   }
-
-  // Prepare update data (only include provided fields)
-  const updateData: Record<string, unknown> = {};
-  if (fullName !== undefined) updateData.fullName = fullName;
-  if (phone !== undefined) updateData.phone = phone;
-  if (address !== undefined) updateData.address = address;
-  if (city !== undefined) updateData.city = city;
-  if (state !== undefined) updateData.state = state;
-  if (pincode !== undefined) updateData.pincode = pincode;
-  if (isDefault !== undefined) updateData.isDefault = isDefault;
-
-  const updated = await prisma.shippingAddress.update({
-    where: { id },
-    data: updateData,
-  });
-
-  return apiSuccess({ address: updated });
 }
 
 export async function DELETE(
-  req: NextRequest,
+  _req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
   const session = await getServerSession();
@@ -74,28 +79,43 @@ export async function DELETE(
 
   const { id } = await params;
 
-  const existing = await prisma.shippingAddress.findFirst({
-    where: { id, userId: session.user.id },
-  });
-
-  if (!existing) return apiError("Address not found", 404);
-
-  await prisma.shippingAddress.delete({ where: { id } });
-
-  // If deleted address was default, promote the most recent remaining address
-  if (existing.isDefault) {
-    const next = await prisma.shippingAddress.findFirst({
-      where: { userId: session.user.id },
-      orderBy: { createdAt: "desc" },
+  try {
+    const existing = await prisma.shippingAddress.findFirst({
+      where: { id, userId: session.user.id },
     });
 
-    if (next) {
-      await prisma.shippingAddress.update({
-        where: { id: next.id },
-        data: { isDefault: true },
-      });
-    }
-  }
+    if (!existing) return apiError("Address not found", 404);
 
-  return apiSuccess({ success: true });
+    await prisma.$transaction(async (tx) => {
+      await tx.shippingAddress.delete({ where: { id } });
+
+      if (existing.isDefault) {
+        const next = await tx.shippingAddress.findFirst({
+          where: { userId: session.user.id },
+          orderBy: { createdAt: "desc" },
+        });
+
+        if (next) {
+          await tx.shippingAddress.update({
+            where: { id: next.id },
+            data: { isDefault: true },
+          });
+        }
+      }
+    });
+
+    return apiSuccess({ deleted: true });
+  } catch (error) {
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === "P2003"
+    ) {
+      return apiError(
+        "This address is linked to existing orders and cannot be deleted.",
+        400,
+      );
+    }
+    console.error("Delete shipping address error:", error);
+    return apiError("Failed to delete address", 500);
+  }
 }

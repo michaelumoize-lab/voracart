@@ -27,31 +27,37 @@ export async function POST(req: NextRequest) {
   const { fullName, phone, address, city, state, pincode, isDefault } =
     validation.data;
 
-  if (isDefault) {
-    await prisma.shippingAddress.updateMany({
-      where: { userId: session.user.id },
-      data: { isDefault: false },
+  try {
+    const newAddress = await prisma.$transaction(async (tx) => {
+      if (isDefault) {
+        await tx.shippingAddress.updateMany({
+          where: { userId: session.user.id },
+          data: { isDefault: false },
+        });
+      }
+
+      const count = await tx.shippingAddress.count({
+        where: { userId: session.user.id },
+      });
+      const shouldBeDefault = isDefault || count === 0;
+
+      return tx.shippingAddress.create({
+        data: {
+          userId: session.user.id,
+          fullName,
+          phone,
+          address,
+          city: city || "",
+          state: state || "",
+          pincode: pincode || "",
+          isDefault: shouldBeDefault,
+        },
+      });
     });
+
+    return apiSuccess({ address: newAddress }, 201);
+  } catch (error) {
+    console.error("Create shipping address error:", error);
+    return apiError("Failed to save shipping address", 500);
   }
-
-  // If this is the first address, make it default automatically
-  const count = await prisma.shippingAddress.count({
-    where: { userId: session.user.id },
-  });
-  const shouldBeDefault = isDefault || count === 0;
-
-  const newAddress = await prisma.shippingAddress.create({
-    data: {
-      userId: session.user.id,
-      fullName,
-      phone,
-      address,
-      city: city || "",
-      state: state || "",
-      pincode: pincode || "",
-      isDefault: shouldBeDefault,
-    },
-  });
-
-  return apiSuccess({ address: newAddress }, 201);
 }
