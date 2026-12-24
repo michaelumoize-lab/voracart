@@ -60,7 +60,7 @@ export default function NavbarClient({ prefetchedUser }: NavbarClientProps) {
     }
     if (role === "seller") {
       return {
-        href: storeSlug ? `/seller/${storeSlug}` : "/seller",
+        href: "/seller",
         label: "Seller Dashboard",
         highlight: true,
       };

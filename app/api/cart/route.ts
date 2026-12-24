@@ -63,9 +63,9 @@ export async function POST(req: NextRequest) {
 
   const { productId, quantity } = parsed.data;
 
-  // Check if product exists
-  const product = await prisma.product.findUnique({
-    where: { id: productId },
+  // Check if product exists and is active in an active store
+  const product = await prisma.product.findFirst({
+    where: { id: productId, isActive: true, store: { isActive: true } },
     select: { id: true, name: true, stock: true },
   });
 

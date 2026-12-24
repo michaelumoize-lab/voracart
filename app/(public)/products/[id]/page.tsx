@@ -1,10 +1,9 @@
-//app/(public)/products/[id]/page.tsx
+// app/(public)/products/[id]/page.tsx
 import { Suspense } from "react";
 import { prisma } from "@/lib/prisma";
 import { notFound } from "next/navigation";
 import { Prisma } from "@prisma/client";
 import type { Product } from "@/types";
-import Footer from "@/components/Landing/Footer";
 import ProductClient from "./ProductClient";
 import ReviewsSection from "./ReviewsSection";
 import RelatedProductsSection from "./RelatedProductsSection";
@@ -12,11 +11,6 @@ import RelatedProductsSection from "./RelatedProductsSection";
 interface PageProps {
   params: Promise<{ id: string }>;
 }
-
-// Revalidate every 2 minutes — product detail pages are read far more often
-// than they change, so this turns most requests into a cache hit instead of
-// a fresh DB round trip.
-export const revalidate = 120;
 
 const productDetailSelect = {
   id: true,
@@ -35,7 +29,14 @@ const productDetailSelect = {
   updatedAt: true,
   images: {
     orderBy: { position: "asc" as const },
-    select: { url: true, alt: true, position: true },
+    select: {
+      id: true,
+      productId: true,
+      url: true,
+      alt: true,
+      position: true,
+      createdAt: true,
+    },
   },
   store: {
     select: {
@@ -58,7 +59,7 @@ function serializeProduct(product: DetailProduct): Product {
     id: product.id,
     name: product.name,
     slug: product.slug,
-    description: product.description ?? undefined,
+    description: product.description,
     price: Number(product.price),
     offerPrice: product.offerPrice ? Number(product.offerPrice) : null,
     stock: product.stock,
@@ -67,11 +68,14 @@ function serializeProduct(product: DetailProduct): Product {
     reviewCount: product.reviewCount,
     tags: product.tags,
     isActive: product.isActive,
-    images: {
-      orderBy: { position: "asc" as const },
-      select: { url: true, alt: true, position: true, createdAt: true },
-    },
-    image: product.images[0]?.url ?? "/placeholder-product.png",
+    images: product.images.map((img) => ({
+      id: img.id,
+      productId: img.productId,
+      url: img.url,
+      alt: img.alt,
+      position: img.position,
+      createdAt: img.createdAt.toISOString(),
+    })),
     store: product.store
       ? {
           id: product.store.id,
@@ -80,14 +84,14 @@ function serializeProduct(product: DetailProduct): Product {
           rating: product.store.rating
             ? Number(product.store.rating)
             : undefined,
-          logo: product.store.logo ?? undefined,
+          logo: product.store.logo,
           totalSales: product.store.totalSales,
         }
       : undefined,
     storeId: product.store?.id ?? "",
     createdAt: product.createdAt.toISOString(),
     updatedAt: product.updatedAt.toISOString(),
-  } as unknown as Product;
+  };
 }
 
 function ReviewsSkeleton() {
@@ -129,12 +133,16 @@ function RelatedSkeleton() {
 export default async function ProductPage({ params }: PageProps) {
   const { id } = await params;
 
-  const product = await prisma.product.findUnique({
-    where: { id },
+  const product = await prisma.product.findFirst({
+    where: {
+      OR: [{ id }, { slug: id }],
+      isActive: true,
+      store: { isActive: true },
+    },
     select: productDetailSelect,
   });
 
-  if (!product || !product.isActive) {
+  if (!product) {
     notFound();
   }
 
@@ -160,8 +168,6 @@ export default async function ProductPage({ params }: PageProps) {
           />
         </Suspense>
       </div>
-
-      <Footer />
     </>
   );
 }

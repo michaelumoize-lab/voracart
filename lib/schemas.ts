@@ -2,7 +2,7 @@
 import { z } from "zod";
 
 // Product
-export const createProductSchema = z.object({
+const baseProductSchema = z.object({
   name: z.string().min(1, "Name is required").max(200),
   description: z.string().optional(),
   price: z.number().positive("Price must be positive"),
@@ -20,9 +20,45 @@ export const createProductSchema = z.object({
   isActive: z.boolean().optional(),
 });
 
-export const updateProductSchema = createProductSchema.partial().extend({
-  id: z.string().min(1, "Product ID is required"),
-});
+export const createProductSchema = baseProductSchema.refine(
+  (data) =>
+    data.offerPrice === undefined ||
+    data.offerPrice === null ||
+    data.offerPrice < data.price,
+  {
+    message: "Offer price must be less than the regular price",
+    path: ["offerPrice"],
+  },
+);
+
+export const updateProductByIdSchema = baseProductSchema.partial().refine(
+  (data) =>
+    data.price === undefined ||
+    data.offerPrice === undefined ||
+    data.offerPrice === null ||
+    data.offerPrice < data.price,
+  {
+    message: "Offer price must be less than the regular price",
+    path: ["offerPrice"],
+  },
+);
+
+export const updateProductSchema = baseProductSchema
+  .partial()
+  .extend({
+    id: z.string().min(1, "Product ID is required"),
+  })
+  .refine(
+    (data) =>
+      data.price === undefined ||
+      data.offerPrice === undefined ||
+      data.offerPrice === null ||
+      data.offerPrice < data.price,
+    {
+      message: "Offer price must be less than the regular price",
+      path: ["offerPrice"],
+    },
+  );
 
 // Address
 export const createAddressSchema = z.object({

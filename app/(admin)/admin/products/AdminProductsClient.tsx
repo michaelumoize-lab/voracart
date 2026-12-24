@@ -4,8 +4,8 @@
 import { useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
-  Package,
   Search,
   ChevronLeft,
   ChevronRight,
@@ -25,8 +25,6 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-
-const PAGE_SIZE = 10;
 
 interface Product {
   id: string;
@@ -54,46 +52,59 @@ interface Product {
 
 interface AdminProductsClientProps {
   products: Product[];
+  currentPage: number;
+  totalPages: number;
+  totalCount: number;
+  initialSearch: string;
 }
 
 export default function AdminProductsClient({
-  products: initialProducts,
+  products,
+  currentPage,
+  totalPages,
+  totalCount,
+  initialSearch,
 }: AdminProductsClientProps) {
-  const [searchTerm, setSearchTerm] = useState("");
-  const [page, setPage] = useState(0);
+  const router = useRouter();
+  const [searchTerm, setSearchTerm] = useState(initialSearch);
 
-  const filteredProducts = initialProducts.filter(
-    (p) =>
-      p.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      p.store.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      p.store.seller.name.toLowerCase().includes(searchTerm.toLowerCase()),
-  );
+  const buildUrl = (page: number, search: string) => {
+    const params = new URLSearchParams();
+    if (page > 1) params.set("page", String(page));
+    if (search.trim()) params.set("search", search.trim());
+    const qs = params.toString();
+    return qs ? `/admin/products?${qs}` : "/admin/products";
+  };
 
-  const totalPages = Math.ceil(filteredProducts.length / PAGE_SIZE);
-  const paginatedProducts = filteredProducts.slice(
-    page * PAGE_SIZE,
-    (page + 1) * PAGE_SIZE,
-  );
+  const handleSearchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    router.push(buildUrl(1, searchTerm));
+  };
 
   return (
     <div>
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-        <h1 className="text-2xl font-bold text-foreground">All Products</h1>
-        <div className="flex items-center gap-2">
+        <div>
+          <h1 className="text-2xl font-bold text-foreground">All Products</h1>
+          <p className="text-sm text-muted-foreground">
+            {totalCount} product{totalCount === 1 ? "" : "s"}
+          </p>
+        </div>
+        <form onSubmit={handleSearchSubmit} className="flex items-center gap-2">
           <div className="relative">
             <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
             <Input
               placeholder="Search products, stores, sellers..."
               value={searchTerm}
-              onChange={(e) => {
-                setSearchTerm(e.target.value);
-                setPage(0);
-              }}
+              onChange={(e) => setSearchTerm(e.target.value)}
               className="pl-8 w-64"
             />
           </div>
-        </div>
+          <Button type="submit" variant="outline" size="sm">
+            Search
+          </Button>
+        </form>
       </div>
 
       {/* Table */}
@@ -115,7 +126,7 @@ export default function AdminProductsClient({
               </TableRow>
             </TableHeader>
             <TableBody>
-              {paginatedProducts.length === 0 ? (
+              {products.length === 0 ? (
                 <TableRow>
                   <TableCell
                     colSpan={10}
@@ -125,7 +136,7 @@ export default function AdminProductsClient({
                   </TableCell>
                 </TableRow>
               ) : (
-                paginatedProducts.map((product) => (
+                products.map((product) => (
                   <TableRow key={product.id}>
                     <TableCell>
                       <div className="relative w-9 h-9 rounded-md overflow-hidden bg-muted">
@@ -140,7 +151,7 @@ export default function AdminProductsClient({
                     </TableCell>
                     <TableCell className="whitespace-normal break-words max-w-[200px]">
                       <Link
-                        href={`/products/${product.slug}`}
+                        href={`/products/${product.id}`}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="font-medium hover:text-primary transition-colors"
@@ -158,7 +169,7 @@ export default function AdminProductsClient({
                           className="text-sm hover:underline"
                         >
                           {product.store.name}
-                        </Link>{" "}
+                        </Link>
                       </div>
                     </TableCell>
                     <TableCell className="whitespace-normal break-words max-w-[150px]">
@@ -248,30 +259,35 @@ export default function AdminProductsClient({
       {totalPages > 1 && (
         <div className="flex items-center justify-between text-sm text-muted-foreground mt-4">
           <span>
-            Showing {page * PAGE_SIZE + 1}–
-            {Math.min((page + 1) * PAGE_SIZE, filteredProducts.length)} of{" "}
-            {filteredProducts.length} products
+            Page {currentPage} of {totalPages}
           </span>
-          <div className="flex items-center gap-1">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setPage((p) => Math.max(0, p - 1))}
-              disabled={page === 0}
-            >
-              <ChevronLeft className="h-4 w-4" />
-            </Button>
-            <span className="px-3">
-              Page {page + 1} of {totalPages}
-            </span>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
-              disabled={page >= totalPages - 1}
-            >
-              <ChevronRight className="h-4 w-4" />
-            </Button>
+          <div className="flex items-center gap-2">
+            {currentPage > 1 ? (
+              <Button variant="outline" size="sm" asChild>
+                <Link href={buildUrl(currentPage - 1, initialSearch)}>
+                  <ChevronLeft className="h-4 w-4 mr-1" />
+                  Previous
+                </Link>
+              </Button>
+            ) : (
+              <Button variant="outline" size="sm" disabled>
+                <ChevronLeft className="h-4 w-4 mr-1" />
+                Previous
+              </Button>
+            )}
+            {currentPage < totalPages ? (
+              <Button variant="outline" size="sm" asChild>
+                <Link href={buildUrl(currentPage + 1, initialSearch)}>
+                  Next
+                  <ChevronRight className="h-4 w-4 ml-1" />
+                </Link>
+              </Button>
+            ) : (
+              <Button variant="outline" size="sm" disabled>
+                Next
+                <ChevronRight className="h-4 w-4 ml-1" />
+              </Button>
+            )}
           </div>
         </div>
       )}

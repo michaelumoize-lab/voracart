@@ -322,7 +322,7 @@ export default function AdminProductDetailClient({
             <Button
               variant="outline"
               size="sm"
-              onClick={() => window.open(`/products/${product.slug}`, "_blank")}
+              onClick={() => window.open(`/products/${product.id}`, "_blank")}
             >
               View public page
             </Button>

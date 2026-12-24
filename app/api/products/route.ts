@@ -25,8 +25,11 @@ export async function GET(request: NextRequest) {
   const sortBy = searchParams.get("sortBy");
 
   try {
-    // Build where clause
-    const where: Prisma.ProductWhereInput = {};
+    // Build where clause — public catalog only returns active products from active stores
+    const where: Prisma.ProductWhereInput = {
+      isActive: true,
+      store: { isActive: true },
+    };
 
     if (category && category !== "all") {
       where.category = category;
@@ -116,7 +119,6 @@ export async function POST(request: NextRequest) {
   const session = await getServerSession();
   if (!session?.user) return apiError("Unauthorized", 401);
 
-  // Only sellers and admins can create products
   if (session.user.role !== "seller" && session.user.role !== "admin") {
     return apiError("Only sellers can create products", 403);
   }
@@ -125,34 +127,52 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const validated = createProductSchema.parse(body);
 
+    // ✅ Ensure at least one image
+    if (!Array.isArray(validated.image) || validated.image.length === 0) {
+      return apiError("At least one product image is required", 400);
+    }
+
     // Get the user's store
     const store = await prisma.store.findUnique({
       where: { userId: session.user.id },
     });
 
-    // ✅ Check if store exists
     if (!store) {
       return apiError(
-        "You don't have a store associated with your account. Please create a store first.",
+        "You don't have a store. Please set up your store first.",
         403,
       );
     }
 
-    const slug = validated.name
+    // Generate a unique slug
+    const baseSlug = validated.name
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-|-$/g, "");
 
-    if (!slug) {
+    if (!baseSlug) {
       return apiError(
         "Product name must contain at least one alphanumeric character",
         400,
       );
     }
 
+    let slug = baseSlug;
+    let counter = 0;
+    while (true) {
+      const existing = await prisma.product.findUnique({
+        where: { slug },
+        select: { id: true },
+      });
+      if (!existing) break;
+      counter++;
+      slug = `${baseSlug}-${counter}`;
+    }
+
+    // Create product
     const product = await prisma.product.create({
       data: {
-        storeId: store.id, // ✅ store is guaranteed non-null here
+        storeId: store.id,
         name: validated.name,
         slug,
         description: validated.description,
@@ -162,16 +182,13 @@ export async function POST(request: NextRequest) {
         category: validated.category,
         tags: validated.tags ?? [],
         isActive: true,
-        images:
-          validated.image && validated.image.length > 0
-            ? {
-                create: validated.image.map((url, index) => ({
-                  url,
-                  alt: `${validated.name} image ${index + 1}`,
-                  position: index,
-                })),
-              }
-            : undefined,
+        images: {
+          create: validated.image.map((url: string, index: number) => ({
+            url,
+            alt: `${validated.name} image ${index + 1}`,
+            position: index,
+          })),
+        },
       },
       include: {
         images: true,
@@ -185,7 +202,6 @@ export async function POST(request: NextRequest) {
       },
     });
 
-    // Transform product to match frontend expected format
     const transformedProduct = {
       ...product,
       price: Number(product.price),
@@ -201,19 +217,16 @@ export async function POST(request: NextRequest) {
     return apiSuccess({ product: transformedProduct }, 201);
   } catch (error) {
     console.error("Create product error:", error);
-
     if (error instanceof ZodError) {
       const message = error.issues.map((e) => e.message).join(", ");
       return apiError(message, 400);
     }
-
     if (error instanceof Prisma.PrismaClientKnownRequestError) {
       if (error.code === "P2002") {
         return apiError("A product with this slug already exists", 400);
       }
       return apiError("Database error occurred", 500);
     }
-
     return apiError(
       error instanceof Error ? error.message : "Failed to create product",
       500,
@@ -253,13 +266,30 @@ export async function PUT(request: NextRequest) {
       return apiError("Unauthorized to update this product", 403);
     }
 
-    // Update slug if name changed
+    // Update slug if name changed (ensuring uniqueness)
     let slug = existingProduct.slug;
     if (updateData.name && updateData.name !== existingProduct.name) {
-      slug = updateData.name
+      const baseSlug = updateData.name
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, "-")
         .replace(/^-|-$/g, "");
+      if (!baseSlug) {
+        return apiError(
+          "Product name must contain at least one alphanumeric character",
+          400,
+        );
+      }
+      slug = baseSlug;
+      let counter = 0;
+      while (true) {
+        const collision = await prisma.product.findUnique({
+          where: { slug },
+          select: { id: true },
+        });
+        if (!collision || collision.id === id) break;
+        counter++;
+        slug = `${baseSlug}-${counter}`;
+      }
     }
 
     const product = await prisma.product.update({
@@ -269,7 +299,9 @@ export async function PUT(request: NextRequest) {
         slug,
         description: updateData.description,
         price: updateData.price,
-        offerPrice: updateData.offerPrice ?? null,
+        ...(updateData.offerPrice !== undefined && {
+          offerPrice: updateData.offerPrice,
+        }),
         stock: updateData.stock,
         category: updateData.category,
         tags: updateData.tags,
@@ -320,6 +352,13 @@ export async function PUT(request: NextRequest) {
       return apiError(message, 400);
     }
 
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === "P2002"
+    ) {
+      return apiError("A product with this slug already exists", 409);
+    }
+
     return apiError("Failed to update product", 500);
   }
 }
@@ -355,9 +394,16 @@ export async function DELETE(request: NextRequest) {
       return apiError("Unauthorized to delete this product", 403);
     }
 
-    await prisma.product.delete({
-      where: { id },
+    const { count } = await prisma.product.deleteMany({
+      where: { id, orderItems: { none: {} } },
     });
+
+    if (count === 0) {
+      return apiError(
+        "Cannot delete product with existing orders. Deactivate it instead.",
+        400,
+      );
+    }
 
     return apiSuccess({ message: "Product deleted successfully" });
   } catch (error) {

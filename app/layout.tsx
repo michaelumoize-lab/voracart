@@ -4,7 +4,6 @@ import "./globals.css";
 import { cn } from "@/lib/utils";
 import { Providers } from "@/components/providers";
 import { ThemeProvider } from "next-themes";
-import { Toaster } from "@/components/ui/sonner";
 import { CartInitializer } from "@/components/Cart/CartInitializer";
 
 const merriweatherHeading = Merriweather({
@@ -52,7 +51,6 @@ export default function RootLayout({
           <Providers>
             {children}
             <CartInitializer />
-            <Toaster />
           </Providers>
         </ThemeProvider>
       </body>

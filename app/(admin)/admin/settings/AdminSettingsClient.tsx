@@ -32,11 +32,22 @@ export default function AdminSettingsClient({
     const { name, value, type } = e.target;
     const checked = (e.target as HTMLInputElement).checked;
 
-    // Ensure settings is never null when updating
+    let parsedValue: string | number | boolean | null = value;
+    if (type === "checkbox") {
+      parsedValue = checked;
+    } else if (type === "number") {
+      if (value === "") {
+        parsedValue = name === "freeShippingThreshold" ? null : 0;
+      } else {
+        const num = Number(value);
+        parsedValue = Number.isNaN(num) ? 0 : num;
+      }
+    }
+
     const currentSettings = settings ?? ({} as SerializedSettings);
     setSettings({
       ...currentSettings,
-      [name]: type === "checkbox" ? checked : value,
+      [name]: parsedValue,
     });
   };
 

@@ -1,32 +1,40 @@
 // app/api/reviews/route.ts
 import { prisma } from "@/lib/prisma";
-import { apiSuccess, apiError } from "@/lib/api-helper";
+import { apiSuccess, apiError, validateBody } from "@/lib/api-helper";
 import { NextRequest } from "next/server";
 import { getServerSession } from "@/lib/get-session";
+import { z } from "zod";
+import { Prisma } from "@prisma/client";
+
+const createReviewSchema = z.object({
+  productId: z.string().min(1, "Product ID is required"),
+  rating: z
+    .number()
+    .int("Rating must be a whole number")
+    .min(1, "Rating must be between 1 and 5")
+    .max(5, "Rating must be between 1 and 5"),
+  title: z
+    .string()
+    .trim()
+    .min(1, "Title cannot be empty")
+    .max(150, "Title must be 150 characters or fewer"),
+  body: z
+    .string()
+    .trim()
+    .min(1, "Review body cannot be empty")
+    .max(2000, "Review body must be 2000 characters or fewer"),
+});
 
 export async function POST(request: NextRequest) {
   const session = await getServerSession();
   if (!session?.user) return apiError("Unauthorized", 401);
 
+  const validation = await validateBody(request, createReviewSchema);
+  if (validation.error) return validation.error;
+
+  const { productId, rating, title, body: reviewBody } = validation.data;
+
   try {
-    const body = await request.json();
-    const { productId, rating, title, body: reviewBody } = body;
-
-    if (!productId || rating == null || title == null || reviewBody == null) {
-      return apiError("productId, rating, title, and body are required", 400);
-    }
-
-    if (typeof title !== "string" || !title.trim()) {
-      return apiError("Title cannot be empty", 400);
-    }
-
-    if (typeof reviewBody !== "string" || !reviewBody.trim()) {
-      return apiError("Review body cannot be empty", 400);
-    }
-
-    if (typeof rating !== "number" || rating < 1 || rating > 5) {
-      return apiError("Rating must be a number between 1 and 5", 400);
-    }
     // Check if product exists and is active
     const product = await prisma.product.findFirst({
       where: {
@@ -58,7 +66,7 @@ export async function POST(request: NextRequest) {
       return apiError("You have already reviewed this product", 400);
     }
 
-    // ✅ CRITICAL: Check if user has purchased and received this product
+    // Check if user has purchased and received this product
     const deliveredOrder = await prisma.order.findFirst({
       where: {
         userId: session.user.id,
@@ -81,58 +89,52 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Create the review with orderId linked
-    const review = await prisma.review.create({
-      data: {
-        productId,
-        userId: session.user.id,
-        rating,
-        title,
-        body: reviewBody,
-        orderId: deliveredOrder.id, // Link to the delivered order
-      },
-    });
-
-    // Recalculate product average rating and count
-    const productReviews = await prisma.review.aggregate({
-      where: { productId },
-      _avg: { rating: true },
-      _count: { rating: true },
-    });
-
-    // Update product with new average and count
-    await prisma.product.update({
-      where: { id: productId },
-      data: {
-        rating: productReviews._avg.rating || 0,
-        reviewCount: productReviews._count.rating || 0,
-      },
-    });
-
-    // Create notification for the store owner
-    const store = await prisma.store.findUnique({
-      where: { id: product.storeId },
-      select: {
-        userId: true,
-        name: true,
-        user: {
-          select: { email: true },
-        },
-      },
-    });
-
-    if (store) {
-      await prisma.notification.create({
+    // Create review, recalculate product rating/count, and notify store owner atomically
+    const review = await prisma.$transaction(async (tx) => {
+      const created = await tx.review.create({
         data: {
-          userId: store.userId,
-          type: "NEW_REVIEW",
-          message: `New ${rating}★ review for "${product.name}" in your store "${store.name}"`,
-          link: `/seller/products/${productId}`,
+          productId,
+          userId: session.user.id,
+          rating,
+          title,
+          body: reviewBody,
+          orderId: deliveredOrder.id,
         },
       });
-    }
 
-    // Return success with review data
+      const productReviews = await tx.review.aggregate({
+        where: { productId },
+        _avg: { rating: true },
+        _count: { rating: true },
+      });
+
+      await tx.product.update({
+        where: { id: productId },
+        data: {
+          rating: productReviews._avg.rating || 0,
+          reviewCount: productReviews._count.rating || 0,
+        },
+      });
+
+      const store = await tx.store.findUnique({
+        where: { id: product.storeId },
+        select: { userId: true, name: true },
+      });
+
+      if (store) {
+        await tx.notification.create({
+          data: {
+            userId: store.userId,
+            type: "NEW_REVIEW",
+            message: `New ${rating}★ review for "${product.name}" in your store "${store.name}"`,
+            link: `/seller/products/${productId}/edit`,
+          },
+        });
+      }
+
+      return created;
+    });
+
     return apiSuccess({
       review: {
         id: review.id,
@@ -144,6 +146,12 @@ export async function POST(request: NextRequest) {
       message: "Thank you for your review!",
     });
   } catch (error) {
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === "P2002"
+    ) {
+      return apiError("You have already reviewed this product", 400);
+    }
     console.error("Error creating review:", error);
     return apiError("Failed to create review", 500);
   }
